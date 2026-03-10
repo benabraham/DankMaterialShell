@@ -38,6 +38,10 @@ QtObject {
         {
             "id": "builtin_config_profiles",
             "component": configProfilesComponent
+        },
+        {
+            "id": "builtin_monitorControls",
+            "component": monitorControlsComponent
         }
     ]
 
@@ -55,6 +59,9 @@ QtObject {
     }
     readonly property Component configProfilesComponent: Component {
         ConfigProfilesWidget {}
+    }
+    readonly property Component monitorControlsComponent: Component {
+        MonitorControlsWidget {}
     }
 
     readonly property Instantiator builtinLoaders: Instantiator {
@@ -153,6 +160,9 @@ QtObject {
     readonly property Component brightnessSliderRow: Component {
         BrightnessSliderRow {}
     }
+    readonly property Component ddcPresetsRow: Component {
+        DDCPresetsRow {}
+    }
 
     function componentForWidget(widgetData) {
         const id = widgetData.id || "";
@@ -175,6 +185,8 @@ QtObject {
             return inputVolumeSliderRow;
         case "brightnessSlider":
             return brightnessSliderRow;
+        case "ddcPresets":
+            return ddcPresetsRow;
         case "nightMode":
             return nightModeTile;
         case "darkMode":
@@ -501,6 +513,27 @@ QtObject {
             "category": "system",
             "enabled": true,
             "isBuiltinPlugin": true
+        },
+        {
+            "id": "builtin_monitorControls",
+            "text": I18n.tr("DDC/CI"),
+            "description": I18n.tr("DDC/CI monitor controls"),
+            "icon": "display_settings",
+            "type": "builtin_plugin",
+            "category": "display",
+            "enabled": DDCService.available,
+            "warning": !DDCService.available ? I18n.tr("No DDC/CI monitors detected") : undefined,
+            "isBuiltinPlugin": true
+        },
+        {
+            "id": "ddcPresets",
+            "text": I18n.tr("DDC Presets"),
+            "description": I18n.tr("One-click monitor presets"),
+            "icon": "instant_mix",
+            "type": "action",
+            "category": "display",
+            "enabled": DDCService.available,
+            "warning": !DDCService.available ? I18n.tr("No DDC/CI monitors detected") : undefined
         }
     ]
 
