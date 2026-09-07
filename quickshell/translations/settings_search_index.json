@@ -1068,6 +1068,7 @@
       "configuration",
       "configure",
       "control",
+      "ddc",
       "display",
       "displays",
       "gamma",
@@ -23853,5 +23854,29 @@
     ],
     "parentLabel": "Network",
     "conditionKey": "firewallAvailable"
+  },
+  {
+    "section": "_tab_100",
+    "label": "DDC/CI",
+    "tabIndex": 100,
+    "category": "DDC/CI",
+    "keywords": [
+      "ddc",
+      "displays",
+      "factory",
+      "monitor",
+      "monitors",
+      "output",
+      "outputs",
+      "presets",
+      "reset",
+      "resolution",
+      "screen",
+      "screens",
+      "settings"
+    ],
+    "icon": "display_settings",
+    "parentLabel": "Displays",
+    "description": "Monitor presets, factory reset, DDC/CI settings"
   }
 ]
