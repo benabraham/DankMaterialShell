@@ -207,6 +207,9 @@ DPopout {
             requestedScreenshotMode = "";
             expandedSection = pendingSection;
             pendingSection = "";
+            // Some monitors drop DDC/CI after sleep and recover on a power-button
+            // cycle, which raises no output event. Only unidentified buses get probed.
+            BrightnessService.rescanDevices();
             return;
         }
         Qt.callLater(() => {
