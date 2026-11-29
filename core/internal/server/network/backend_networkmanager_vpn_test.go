@@ -338,3 +338,36 @@ func TestCancelledBrowserLoginIsNotAFailure(t *testing.T) {
 	assert.False(t, backend.state.IsConnectingVPN)
 	assert.Nil(t, backend.pendingVPNSave)
 }
+
+func TestExtendBrowserLoginStopsAtMaxWait(t *testing.T) {
+	mockNM := mock_gonetworkmanager.NewMockNetworkManager(t)
+	backend, err := NewNetworkManagerBackend(mockNM)
+	assert.NoError(t, err)
+
+	started := make(chan struct{})
+	errs := make(chan error, 1)
+	go func() {
+		_, err := backend.runBrowserLogin(t.Context(), browserLoginOwner{UUID: "a"},
+			func(ctx context.Context) (*openConnectAuthResult, error) {
+				close(started)
+				<-ctx.Done()
+				return nil, context.Cause(ctx)
+			})
+		errs <- err
+	}()
+	<-started
+
+	first := backend.state.VPNBrowserLoginDeadline
+	extensions := 0
+	for backend.ExtendBrowserLogin() == nil {
+		extensions++
+	}
+	assert.Equal(t, int((browserLoginMaxWait-browserLoginTimeout)/browserLoginExtension), extensions)
+	assert.Equal(t, (browserLoginMaxWait - browserLoginTimeout).Milliseconds(), backend.state.VPNBrowserLoginDeadline-first)
+	assert.False(t, backend.state.VPNBrowserLoginCanExtend)
+	assert.Error(t, backend.ReopenBrowserLogin(), "no page was opened")
+
+	backend.cancelBrowserLoginFor("a")
+	assert.ErrorIs(t, <-errs, errVPNBrowserLoginCancelled)
+	assert.ErrorIs(t, backend.ExtendBrowserLogin(), errNoVPNBrowserLoginWaiting)
+}

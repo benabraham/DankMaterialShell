@@ -172,6 +172,10 @@ type NetworkState struct {
 	VPNError                   string               `json:"vpnError"`
 	VPNErrorUuid               string               `json:"vpnErrorUuid"`
 	VPNBrowserLoginUuid        string               `json:"vpnBrowserLoginUuid"`
+	// VPNBrowserLoginDeadline is when the browser login gives up, in Unix ms.
+	VPNBrowserLoginDeadline  int64 `json:"vpnBrowserLoginDeadline"`
+	VPNBrowserLoginCanExtend bool  `json:"vpnBrowserLoginCanExtend"`
+	VPNBrowserLoginCanReopen bool  `json:"vpnBrowserLoginCanReopen"`
 }
 
 type ConnectionRequest struct {

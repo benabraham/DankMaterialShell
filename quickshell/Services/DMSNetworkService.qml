@@ -180,6 +180,10 @@ Singleton {
     property string vpnErrorUuid: ""
     property string vpnConnectRequest: ""
     property string vpnBrowserLoginUuid: ""
+    // Unix ms when the browser login gives up, 0 when none waits.
+    property real vpnBrowserLoginDeadline: 0
+    property bool vpnBrowserLoginCanExtend: false
+    property bool vpnBrowserLoginCanReopen: false
     property int vpnRequestSeq: 0
     readonly property string connectingVpnUuid: vpnBrowserLoginUuid || (vpnActive.find(v => v.state === "activating")?.uuid ?? "")
     readonly property bool vpnConnecting: connectingVpnUuid !== ""
@@ -247,6 +251,21 @@ Singleton {
         vpnIsBusy = false;
         pendingVpnUuid = "";
         vpnBusyStartTime = 0;
+    }
+
+    function vpnLoginAction(action) {
+        DMSService.sendRequest("network.vpn.login." + action, null, response => {
+            if (response.error)
+                ToastService.showError(I18n.tr("VPN login"), response.error);
+        });
+    }
+
+    function extendVpnLogin() {
+        vpnLoginAction("extend");
+    }
+
+    function reopenVpnLogin() {
+        vpnLoginAction("reopen");
     }
 
     function isVpnConnectingUuid(uuid) {
@@ -586,6 +605,9 @@ Singleton {
         }
 
         vpnBrowserLoginUuid = state.vpnBrowserLoginUuid || "";
+        vpnBrowserLoginDeadline = state.vpnBrowserLoginDeadline || 0;
+        vpnBrowserLoginCanExtend = !!state.vpnBrowserLoginCanExtend;
+        vpnBrowserLoginCanReopen = !!state.vpnBrowserLoginCanReopen;
 
         const previousVpnActive = vpnActive;
         vpnActive = keepUnchanged(vpnActive, state.vpnActive || []);

@@ -128,4 +128,7 @@ type BackendState struct {
 	VPNError                   string
 	VPNErrorUuid               string
 	VPNBrowserLoginUuid        string
+	VPNBrowserLoginDeadline    int64
+	VPNBrowserLoginCanExtend   bool
+	VPNBrowserLoginCanReopen   bool
 }
