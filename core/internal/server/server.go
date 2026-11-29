@@ -1371,6 +1371,8 @@ func (s *Server) Serve(printDocs bool) error {
 		log.Info(" network.vpn.connect         - Connect VPN (params: uuidOrName|name|uuid, singleActive?)")
 		log.Info(" network.vpn.disconnect      - Disconnect VPN or cancel its pending login (params: uuidOrName|name|uuid)")
 		log.Info(" network.vpn.disconnectAll   - Disconnect all VPNs")
+		log.Info(" network.vpn.login.extend    - Give the waiting browser login 5 more minutes")
+		log.Info(" network.vpn.login.reopen    - Open the waiting browser login page again")
 		log.Info(" network.vpn.clearCredentials - Clear saved VPN credentials (params: uuidOrName|name|uuid)")
 		log.Info(" network.vpn.plugins         - List available VPN plugins")
 		log.Info(" network.vpn.import          - Import VPN from file (params: file|path, name?)")

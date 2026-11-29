@@ -412,18 +412,17 @@ func (b *NetworkManagerBackend) ConnectVPN(uuidOrName string, singleActive bool)
 
 		log.Infof("[ConnectVPN] Fortinet SAML/SSO authentication required for %s (gateway=%s)", connName, vpnData["gateway"])
 
-		samlCtx, samlCancel := context.WithTimeout(context.Background(), 5*time.Minute)
 		owner := browserLoginOwner{UUID: targetUUID, Name: connName, ConnectionPath: targetConn.GetPath()}
-		openConnectAuth, err = b.runBrowserLogin(samlCtx, owner, func(ctx context.Context) (*openConnectAuthResult, error) {
+		openConnectAuth, err = b.runBrowserLogin(context.Background(), owner, func(ctx context.Context) (*openConnectAuthResult, error) {
 			return b.authenticateFortinetSAML(ctx, fortinetAuthTarget{
 				ConnName:       connName,
 				ConnUUID:       targetUUID,
 				ConnectionPath: string(targetConn.GetPath()),
 				VpnService:     vpnServiceType,
 				Data:           vpnData,
+				Browser:        samlBrowserFromSettings(targetSettings),
 			})
 		})
-		samlCancel()
 		if err != nil {
 			return fmt.Errorf("SAML authentication failed for the Fortinet gateway: %w", err)
 		}
@@ -436,12 +435,10 @@ func (b *NetworkManagerBackend) ConnectVPN(uuidOrName string, singleActive bool)
 
 		log.Infof("[ConnectVPN] GlobalProtect SAML/SSO authentication required for %s (gateway=%s)", connName, gateway)
 
-		samlCtx, samlCancel := context.WithTimeout(context.Background(), 5*time.Minute)
 		owner := browserLoginOwner{UUID: targetUUID, Name: connName, ConnectionPath: targetConn.GetPath()}
-		openConnectAuth, err = b.runBrowserLogin(samlCtx, owner, func(ctx context.Context) (*openConnectAuthResult, error) {
+		openConnectAuth, err = b.runBrowserLogin(context.Background(), owner, func(ctx context.Context) (*openConnectAuthResult, error) {
 			return b.runGlobalProtectSAMLAuth(ctx, gateway, protocol)
 		})
-		samlCancel()
 		if err != nil {
 			errMsg := err.Error()
 			switch {
@@ -1976,4 +1973,9 @@ func (b *NetworkManagerBackend) DeleteVPN(uuidOrName string) error {
 	}
 
 	return fmt.Errorf("VPN connection not found: %s", uuidOrName)
+}
+
+func samlBrowserFromSettings(settings gonetworkmanager.ConnectionSettings) string {
+	data, _ := settings["user"]["data"].(map[string]string)
+	return data[samlBrowserUserDataKey]
 }

@@ -83,6 +83,10 @@ func HandleRequest(conn *ipc.ConnWriter, req ipc.Request, manager *Manager) {
 		handleDisconnectVPN(conn, req, manager)
 	case "network.vpn.disconnectAll":
 		handleDisconnectAllVPN(conn, req, manager)
+	case "network.vpn.login.extend":
+		handleVPNLoginAction(conn, req, manager.ExtendVPNBrowserLogin)
+	case "network.vpn.login.reopen":
+		handleVPNLoginAction(conn, req, manager.ReopenVPNBrowserLogin)
 	case "network.vpn.clearCredentials":
 		handleClearVPNCredentials(conn, req, manager)
 	case "network.vpn.plugins":
@@ -665,6 +669,15 @@ func handleDisconnectAllVPN(conn *ipc.ConnWriter, req ipc.Request, manager *Mana
 	}
 
 	conn.Respond(req.ID, models.SuccessResult{Success: true, Message: "All VPNs disconnected"})
+}
+
+func handleVPNLoginAction(conn *ipc.ConnWriter, req ipc.Request, action func() error) {
+	if err := action(); err != nil {
+		log.Warnf("%s: %v", req.Method, err)
+		conn.RespondError(req.ID, err.Error())
+		return
+	}
+	conn.Respond(req.ID, models.SuccessResult{Success: true})
 }
 
 func handleClearVPNCredentials(conn *ipc.ConnWriter, req ipc.Request, manager *Manager) {

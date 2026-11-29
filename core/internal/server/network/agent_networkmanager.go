@@ -373,17 +373,15 @@ func (a *SecretAgent) GetSecrets(
 
 			log.Infof("[SecretAgent] Starting Fortinet SAML authentication for gateway=%s", data["gateway"])
 
-			samlCtx, samlCancel := context.WithTimeout(context.Background(), 5*time.Minute)
-			defer samlCancel()
-
 			owner := browserLoginOwner{UUID: connUuid, Name: displayName, ConnectionPath: path, FromAgent: true}
-			authResult, err := a.backend.runBrowserLogin(samlCtx, owner, func(ctx context.Context) (*openConnectAuthResult, error) {
+			authResult, err := a.backend.runBrowserLogin(context.Background(), owner, func(ctx context.Context) (*openConnectAuthResult, error) {
 				return a.backend.authenticateFortinetSAML(ctx, fortinetAuthTarget{
 					ConnName:       displayName,
 					ConnUUID:       connUuid,
 					ConnectionPath: string(path),
 					VpnService:     vpnSvc,
 					Data:           data,
+					Browser:        userDataFromSettings(conn)[samlBrowserUserDataKey],
 				})
 			})
 			if errors.Is(err, errVPNBrowserLoginCancelled) {
@@ -427,11 +425,8 @@ func (a *SecretAgent) GetSecrets(
 
 			log.Infof("[SecretAgent] Starting GlobalProtect SAML authentication for gateway=%s", gateway)
 
-			samlCtx, samlCancel := context.WithTimeout(context.Background(), 5*time.Minute)
-			defer samlCancel()
-
 			owner := browserLoginOwner{UUID: connUuid, Name: displayName, ConnectionPath: path, FromAgent: true}
-			authResult, err := a.backend.runBrowserLogin(samlCtx, owner, func(ctx context.Context) (*openConnectAuthResult, error) {
+			authResult, err := a.backend.runBrowserLogin(context.Background(), owner, func(ctx context.Context) (*openConnectAuthResult, error) {
 				return a.backend.runGlobalProtectSAMLAuth(ctx, gateway, protocol)
 			})
 			if errors.Is(err, errVPNBrowserLoginCancelled) {
@@ -990,6 +985,18 @@ func vpnDataFromSettings(conn map[string]nmVariantMap) map[string]string {
 		return map[string]string{}
 	}
 	dataVariant, ok := vpnSettings["data"]
+	if !ok {
+		return map[string]string{}
+	}
+	dataMap, ok := dataVariant.Value().(map[string]string)
+	if !ok {
+		return map[string]string{}
+	}
+	return dataMap
+}
+
+func userDataFromSettings(conn map[string]nmVariantMap) map[string]string {
+	dataVariant, ok := conn["user"]["data"]
 	if !ok {
 		return map[string]string{}
 	}

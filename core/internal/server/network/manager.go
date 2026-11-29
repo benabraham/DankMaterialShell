@@ -387,6 +387,9 @@ func (m *Manager) syncStateFromBackend() error {
 	m.state.VPNError = backendState.VPNError
 	m.state.VPNErrorUuid = backendState.VPNErrorUuid
 	m.state.VPNBrowserLoginUuid = backendState.VPNBrowserLoginUuid
+	m.state.VPNBrowserLoginDeadline = backendState.VPNBrowserLoginDeadline
+	m.state.VPNBrowserLoginCanExtend = backendState.VPNBrowserLoginCanExtend
+	m.state.VPNBrowserLoginCanReopen = backendState.VPNBrowserLoginCanReopen
 	m.stateMutex.Unlock()
 
 	return nil
@@ -530,7 +533,8 @@ func stateChangedMeaningfully(old, new *NetworkState) bool {
 	if old.VPNError != new.VPNError || old.VPNErrorUuid != new.VPNErrorUuid {
 		return true
 	}
-	if old.VPNBrowserLoginUuid != new.VPNBrowserLoginUuid {
+	if old.VPNBrowserLoginUuid != new.VPNBrowserLoginUuid || old.VPNBrowserLoginDeadline != new.VPNBrowserLoginDeadline ||
+		old.VPNBrowserLoginCanExtend != new.VPNBrowserLoginCanExtend || old.VPNBrowserLoginCanReopen != new.VPNBrowserLoginCanReopen {
 		return true
 	}
 	if len(old.WiFiNetworks) != len(new.WiFiNetworks) {
@@ -1071,6 +1075,28 @@ func (m *Manager) DisconnectVPN(uuidOrName string) error {
 
 func (m *Manager) DisconnectAllVPN() error {
 	return m.backend.DisconnectAllVPN()
+}
+
+// browserLoginController is the NetworkManager backend, the only one with browser logins.
+type browserLoginController interface {
+	ExtendBrowserLogin() error
+	ReopenBrowserLogin() error
+}
+
+func (m *Manager) ExtendVPNBrowserLogin() error {
+	c, ok := m.backend.(browserLoginController)
+	if !ok {
+		return errNoVPNBrowserLoginWaiting
+	}
+	return c.ExtendBrowserLogin()
+}
+
+func (m *Manager) ReopenVPNBrowserLogin() error {
+	c, ok := m.backend.(browserLoginController)
+	if !ok {
+		return errNoVPNBrowserLoginWaiting
+	}
+	return c.ReopenBrowserLogin()
 }
 
 func (m *Manager) ClearVPNCredentials(uuidOrName string) error {

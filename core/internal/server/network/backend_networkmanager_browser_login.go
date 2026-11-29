@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/duxlabs-dev/dux-shell/core/internal/errdefs"
@@ -12,7 +13,18 @@ import (
 	"github.com/godbus/dbus/v5"
 )
 
-var errVPNBrowserLoginCancelled = fmt.Errorf("%w: browser login replaced or cancelled", errVPNLoginCancelled)
+var (
+	errVPNBrowserLoginCancelled = fmt.Errorf("%w: browser login replaced or cancelled", errVPNLoginCancelled)
+	errVPNBrowserLoginTimedOut  = errors.New("login timed out")
+	errNoVPNBrowserLoginWaiting = errors.New("no VPN login is waiting")
+)
+
+// fork: a browser login owns its timeout so the user can extend it.
+const (
+	browserLoginTimeout   = 5 * time.Minute
+	browserLoginExtension = 5 * time.Minute
+	browserLoginMaxWait   = 30 * time.Minute
+)
 
 // A cancelled login can need up to 5 s to shut down its redirect server; one
 // that never lets go must not block the next login forever.
@@ -31,6 +43,21 @@ type browserLogin struct {
 	owner  browserLoginOwner
 	cancel context.CancelCauseFunc
 	done   chan struct{}
+
+	mu       sync.Mutex
+	timer    *time.Timer
+	started  time.Time
+	deadline time.Time
+	// url and browser reopen the login page; url stays empty when the login
+	// runs its own window.
+	url     string
+	browser string
+}
+
+type browserLoginKey struct{}
+
+func (l *browserLogin) canExtend() bool {
+	return l.deadline.Before(l.started.Add(browserLoginMaxWait))
 }
 
 // vpnConnectCancelled reports whether a connect attempt ended because the user
@@ -42,7 +69,7 @@ func vpnConnectCancelled(err error) bool {
 
 // runBrowserLogin runs login as the only browser login. It cancels the login
 // it replaces and waits for it to release its redirect port or helper process
-// before starting.
+// before starting. The login times out after browserLoginTimeout unless extended.
 func (b *NetworkManagerBackend) runBrowserLogin(
 	ctx context.Context,
 	owner browserLoginOwner,
@@ -50,13 +77,23 @@ func (b *NetworkManagerBackend) runBrowserLogin(
 ) (*openConnectAuthResult, error) {
 	loginCtx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
-	current := &browserLogin{owner: owner, cancel: cancel, done: make(chan struct{})}
+	now := time.Now()
+	current := &browserLogin{
+		owner:    owner,
+		cancel:   cancel,
+		done:     make(chan struct{}),
+		started:  now,
+		deadline: now.Add(browserLoginTimeout),
+	}
+	current.timer = time.AfterFunc(browserLoginTimeout, func() { cancel(errVPNBrowserLoginTimedOut) })
+	defer current.timer.Stop()
+	loginCtx = context.WithValue(loginCtx, browserLoginKey{}, current)
 
 	b.browserLoginMu.Lock()
 	previous := b.lastBrowserLogin
 	b.browserLogin = current
 	b.lastBrowserLogin = current
-	b.setBrowserLoginUUID(owner.UUID)
+	b.setBrowserLoginState(current)
 	b.browserLoginMu.Unlock()
 	if b.onStateChange != nil {
 		b.onStateChange()
@@ -86,7 +123,7 @@ func (b *NetworkManagerBackend) runBrowserLogin(
 		owned := b.browserLogin == current
 		if owned {
 			b.browserLogin = nil
-			b.setBrowserLoginUUID("")
+			b.setBrowserLoginState(nil)
 		}
 		b.browserLoginMu.Unlock()
 		if owned && b.onStateChange != nil {
@@ -149,10 +186,108 @@ func (b *NetworkManagerBackend) cancelBrowserLoginFor(uuidOrName string) *browse
 	}, true)
 }
 
-func (b *NetworkManagerBackend) setBrowserLoginUUID(uuid string) {
+// setBrowserLoginState publishes login, or clears it when nil. The caller
+// holds browserLoginMu.
+func (b *NetworkManagerBackend) setBrowserLoginState(login *browserLogin) {
+	var uuid string
+	var deadline int64
+	var canExtend, canReopen bool
+	if login != nil {
+		login.mu.Lock()
+		uuid = login.owner.UUID
+		deadline = login.deadline.UnixMilli()
+		canExtend = login.canExtend()
+		canReopen = login.url != ""
+		login.mu.Unlock()
+	}
 	b.stateMutex.Lock()
 	b.state.VPNBrowserLoginUuid = uuid
+	b.state.VPNBrowserLoginDeadline = deadline
+	b.state.VPNBrowserLoginCanExtend = canExtend
+	b.state.VPNBrowserLoginCanReopen = canReopen
 	b.stateMutex.Unlock()
+}
+
+// republishBrowserLogin publishes login again if it is still the current one.
+func (b *NetworkManagerBackend) republishBrowserLogin(login *browserLogin) {
+	b.browserLoginMu.Lock()
+	current := b.browserLogin == login
+	if current {
+		b.setBrowserLoginState(login)
+	}
+	b.browserLoginMu.Unlock()
+	if current && b.onStateChange != nil {
+		b.onStateChange()
+	}
+}
+
+// browserLoginPageOpened records the page the login in ctx waits on, so the
+// user can open it again.
+func (b *NetworkManagerBackend) browserLoginPageOpened(ctx context.Context, url, browser string) {
+	login, ok := ctx.Value(browserLoginKey{}).(*browserLogin)
+	if !ok {
+		return
+	}
+	login.mu.Lock()
+	login.url = url
+	login.browser = browser
+	login.mu.Unlock()
+	b.republishBrowserLogin(login)
+}
+
+func (b *NetworkManagerBackend) waitingBrowserLogin() (*browserLogin, error) {
+	b.browserLoginMu.Lock()
+	login := b.browserLogin
+	b.browserLoginMu.Unlock()
+	if login == nil {
+		return nil, errNoVPNBrowserLoginWaiting
+	}
+	return login, nil
+}
+
+// ExtendBrowserLogin gives the waiting login browserLoginExtension more, up to
+// browserLoginMaxWait after it started.
+func (b *NetworkManagerBackend) ExtendBrowserLogin() error {
+	login, err := b.waitingBrowserLogin()
+	if err != nil {
+		return err
+	}
+	login.mu.Lock()
+	if !login.canExtend() {
+		login.mu.Unlock()
+		return fmt.Errorf("the login already waits the maximum of %s", browserLoginMaxWait)
+	}
+	// Stop fails once the timer fired: the login has already timed out.
+	if !login.timer.Stop() {
+		login.mu.Unlock()
+		return errNoVPNBrowserLoginWaiting
+	}
+	login.deadline = login.deadline.Add(browserLoginExtension)
+	if limit := login.started.Add(browserLoginMaxWait); login.deadline.After(limit) {
+		login.deadline = limit
+	}
+	login.timer.Reset(time.Until(login.deadline))
+	deadline := login.deadline
+	login.mu.Unlock()
+
+	log.Infof("[VPN] Browser login for %s extended until %s", login.owner.UUID, deadline.Format(time.TimeOnly))
+	b.republishBrowserLogin(login)
+	return nil
+}
+
+// ReopenBrowserLogin opens the waiting login's page again.
+func (b *NetworkManagerBackend) ReopenBrowserLogin() error {
+	login, err := b.waitingBrowserLogin()
+	if err != nil {
+		return err
+	}
+	login.mu.Lock()
+	url, browser := login.url, login.browser
+	login.mu.Unlock()
+	if url == "" {
+		return errors.New("this login has no page to reopen")
+	}
+	return openInBrowser(url, browser)
 }
 
 func (b *NetworkManagerBackend) isVPNProfileUUID(uuid string) bool {
