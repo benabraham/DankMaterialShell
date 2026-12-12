@@ -182,7 +182,6 @@ Rectangle {
             spacing: 2
 
             Row {
-                visible: modelData.code !== 0x0C
                 spacing: Theme.spacingS
                 leftPadding: Theme.spacingXS
 
@@ -211,7 +210,6 @@ Rectangle {
                 maximum: isGamma ? 160 : (modelData.max > 0 ? modelData.max : 100)
                 step: isGamma ? 20 : 1
                 value: DDCService.getFeatureValue(deviceId, modelData.code)
-                leftIcon: modelData.icon || "tune"
                 showValue: true
                 unit: modelData.unit || ""
                 // DankSlider divides valueOverride by 10^decimals, so pre-scale the gamma figure.
